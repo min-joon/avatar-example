@@ -1,0 +1,5 @@
+{
+  "name": "AI 아바타 생성기",
+  "description": "텍스트 프롬프트를 입력하여 나만의 AI 아바타를 만들어보세요.",
+  "requestFramePermissions": []
+}
