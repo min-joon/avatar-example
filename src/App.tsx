@@ -6,13 +6,134 @@
 import { useState } from "react";
 import { GoogleGenAI } from "@google/genai";
 import { motion, AnimatePresence } from "motion/react";
-import { Sparkles, Download, RefreshCw, User, Image as ImageIcon, Loader2 } from "lucide-react";
+import { Sparkles, Download, RefreshCw, User, Image as ImageIcon, Loader2, KeyRound, X } from "lucide-react";
+import {
+  getApiKey as getStoredApiKey,
+  setApiKey as saveStoredApiKey,
+  clearApiKey,
+  isValidKeyFormat,
+} from "./lib/apiKey";
+
+function ApiKeyModal({
+  hasExistingKey,
+  onSave,
+  onCancel,
+}: {
+  hasExistingKey: boolean;
+  onSave: (key: string) => void;
+  onCancel?: () => void;
+}) {
+  const [tempKey, setTempKey] = useState('');
+  const [keyError, setKeyError] = useState<string | null>(null);
+
+  const handleSave = () => {
+    if (!isValidKeyFormat(tempKey)) {
+      setKeyError("Key should start with 'AIza'. Please check and try again.");
+      return;
+    }
+    onSave(tempKey.trim());
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
+        transition={{ type: 'spring', damping: 22, stiffness: 300 }}
+        className="bg-[#111111] border border-white/10 rounded-3xl p-8 w-full max-w-md space-y-6 relative"
+      >
+        {/* Cancel button — only shown when modifying an existing key */}
+        {hasExistingKey && onCancel && (
+          <button
+            onClick={onCancel}
+            className="absolute top-5 right-5 p-1.5 rounded-full text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors"
+            aria-label="Cancel"
+          >
+            <X size={16} />
+          </button>
+        )}
+
+        {/* Icon */}
+        <div className="flex justify-center">
+          <div className="w-14 h-14 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center">
+            <KeyRound size={28} className="text-purple-400" />
+          </div>
+        </div>
+
+        {/* Title + body */}
+        <div className="text-center space-y-3">
+          <h2 className="text-2xl font-bold tracking-widest text-white">WELCOME CREATOR</h2>
+          <p className="text-white/60 text-sm leading-relaxed">
+            Please enter your{' '}
+            <span className="text-white font-semibold">GOOGLE_API_KEY</span>{' '}
+            to initialize the application. This key will be stored locally.
+          </p>
+        </div>
+
+        {/* Input + helper */}
+        <div className="space-y-3">
+          <input
+            type="password"
+            value={tempKey}
+            onChange={(e) => {
+              setTempKey(e.target.value);
+              setKeyError(null);
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+            placeholder="Enter GOOGLE_API_KEY..."
+            autoFocus
+            className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-white placeholder:text-white/20 focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all"
+          />
+          {keyError && (
+            <p className="text-red-400 text-xs bg-red-400/10 border border-red-400/20 rounded-lg px-3 py-2">
+              {keyError}
+            </p>
+          )}
+          <a
+            href="https://aistudio.google.com/api-keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block text-xs text-white/40 hover:text-purple-400 transition-colors"
+          >
+            Don't have an API key? Get one here →
+          </a>
+        </div>
+
+        {/* Primary button */}
+        <button
+          onClick={handleSave}
+          disabled={!isValidKeyFormat(tempKey)}
+          className="w-full py-4 px-6 bg-white text-black font-bold rounded-2xl flex items-center justify-center gap-2 hover:bg-white/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.98]"
+        >
+          {hasExistingKey ? 'SAVE CHANGES' : 'START CREATING'}
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
 
 export default function App() {
+  const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey() ?? '');
+  const [showKeyModal, setShowKeyModal] = useState<boolean>(() => !getStoredApiKey());
+
   const [prompt, setPrompt] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const maskedKey = apiKey ? `AIza••••${apiKey.slice(-4)}` : null;
+
+  const handleSaveKey = (key: string) => {
+    saveStoredApiKey(key);
+    setApiKey(key);
+    setShowKeyModal(false);
+  };
 
   const generateAvatar = async () => {
     if (!prompt.trim()) return;
@@ -21,8 +142,8 @@ export default function App() {
     setError(null);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-      
+      const ai = new GoogleGenAI({ apiKey });
+
       // Enhance the prompt for better avatar results
       const enhancedPrompt = `A high-quality, detailed avatar portrait based on: ${prompt}. Professional lighting, clean background, artistic style, 4k resolution.`;
 
@@ -58,7 +179,18 @@ export default function App() {
       }
     } catch (err) {
       console.error("Generation error:", err);
-      setError("아바타 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
+      const apiErr = err as { status?: number; message?: string };
+      if (
+        apiErr.status === 401 ||
+        apiErr.status === 403 ||
+        apiErr.message?.includes('API key')
+      ) {
+        clearApiKey();
+        setApiKey('');
+        setShowKeyModal(true);
+      } else {
+        setError("아바타 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -79,6 +211,28 @@ export default function App() {
         <div className="absolute -top-[10%] -left-[10%] w-[40%] h-[40%] bg-purple-600/20 blur-[120px] rounded-full" />
         <div className="absolute -bottom-[10%] -right-[10%] w-[40%] h-[40%] bg-blue-600/20 blur-[120px] rounded-full" />
       </div>
+
+      {/* API Key badge — top-right, only when a key is stored */}
+      {maskedKey && (
+        <button
+          onClick={() => setShowKeyModal(true)}
+          className="fixed top-4 right-4 z-40 flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-full text-xs text-white/40 hover:bg-white/10 hover:text-white/70 transition-colors"
+        >
+          <KeyRound size={11} />
+          <span>{maskedKey}</span>
+        </button>
+      )}
+
+      {/* API Key Modal */}
+      <AnimatePresence>
+        {showKeyModal && (
+          <ApiKeyModal
+            hasExistingKey={!!apiKey}
+            onSave={handleSaveKey}
+            onCancel={apiKey ? () => setShowKeyModal(false) : undefined}
+          />
+        )}
+      </AnimatePresence>
 
       <main className="relative z-10 max-w-4xl mx-auto px-6 py-12 md:py-24 flex flex-col items-center">
         <motion.div 
